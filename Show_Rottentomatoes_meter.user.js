@@ -13,7 +13,7 @@
 // @require     https://code.jquery.com/jquery-4.0.0.js
 // @license     GPL-3.0-or-later; https://www.gnu.org/licenses/gpl-3.0.txt
 // @icon        https://raw.githubusercontent.com/hfg-gmuend/openmoji/master/color/72x72/1F345.png
-// @version     51
+// @version     52
 // @connect     www.rottentomatoes.com
 // @connect     algolia.net
 // @connect     www.fandango.com
@@ -51,6 +51,7 @@
 // @match       https://followshows.com/show/*
 // @match       https://thetvdb.com/series/*
 // @match       https://thetvdb.com/movies/*
+// @match       https://torrentgalaxy.info/imdb-detail/*
 // @match       https://tvnfo.com/tv/*
 // @match       https://www.metacritic.com/movie/*
 // @match       https://www.metacritic.com/tv/*
@@ -361,15 +362,22 @@ function audienceBar (data) {
 const current = {
   type: null,
   query: null,
-  year: null
+  year: null,
+  site: null,
+  product: null
 }
 
-async function loadMeter (query, type, year) {
+async function loadMeter (query, type, year, site, product) {
   // Load data from rotten tomatoes search API or from cache
 
   current.type = type
   current.query = query
   current.year = year
+
+  if (site != null && product != null) {
+    current.site = site
+    current.product = product
+  }
 
   const algoliaCache = JSON.parse(await GM.getValue('algoliaCache', '{}'))
 
@@ -585,6 +593,9 @@ function showMeter (arr, time) {
   $('<span title="Hide me" style="cursor:pointer; float:right; color:#b6b6b6; font-size: 11px; padding-left:5px;padding-top:3px">&#10062;</span>').appendTo(sub).on('click', function () {
     document.body.removeChild(this.parentNode.parentNode)
   })
+  if (current.site && 'onRatingShown' in current.site && typeof current.site.onRatingShown === 'function') {
+    current.site.onRatingShown(div)
+  }
 }
 
 const Always = () => true
@@ -990,6 +1001,34 @@ const sites = {
       data: () => document.getElementById('series_title').firstChild.textContent.trim()
     }]
   },
+  TorrentGalaxy: {
+    host: ['torrentgalaxy.info'],
+    condition: Always,
+    products: [{
+      condition: () => parseLDJSON('@type', (j) => (j['@type'] === 'Movie')) === 'Movie',
+      type: 'movie',
+      data: () => {
+        const title = parseLDJSON('name', (j) => (j['@type'] === 'Movie'))
+        let year = null
+        if (document.querySelector('h1') && document.querySelector('h1').textContent.trim().match(/ (\d{4})$/)) {
+          year = parseInt(document.querySelector('h1').textContent.trim().match(/ (\d{4})$/)[1])
+        }
+        return [title, year]
+      }
+    },
+    {
+      condition: () => parseLDJSON('@type', (j) => (j['@type'] === 'TVSeries')) === 'TVSeries',
+      type: 'tv',
+      data: () => {
+        const title = parseLDJSON('name', (j) => (j['@type'] === 'TVSeries'))
+        let year = null
+        if (document.querySelector('h1') && document.querySelector('h1').textContent.trim().match(/ (\d{4})$/)) {
+          year = parseInt(document.querySelector('h1').textContent.trim().match(/ (\d{4})$/)[1])
+        }
+        return [title, year]
+      }
+    }]
+  },
   TVNfo: {
     host: ['tvnfo.com'],
     condition: () => document.querySelector('#title #name'),
@@ -1263,12 +1302,12 @@ async function main () {
           if (data) {
             if (Array.isArray(data)) {
               if (data[1]) {
-                loadMeter(data[0].trim(), site.products[i].type, parseInt(data[1]))
+                loadMeter(data[0].trim(), site.products[i].type, parseInt(data[1]), site, site.products[i])
               } else {
-                loadMeter(data[0].trim(), site.products[i].type)
+                loadMeter(data[0].trim(), site.products[i].type, null, site, site.products[i])
               }
             } else {
-              loadMeter(data.trim(), site.products[i].type)
+              loadMeter(data.trim(), site.products[i].type, null, site, site.products[i])
             }
             dataFound = true
           }
